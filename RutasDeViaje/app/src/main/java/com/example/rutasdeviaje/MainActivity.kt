@@ -4,44 +4,26 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.activity.viewModels
+import com.example.rutasdeviaje.data.StorageRepository
+import com.example.rutasdeviaje.ui.TravelDiaryApp
 import com.example.rutasdeviaje.ui.theme.RutasDeViajeTheme
+import com.example.rutasdeviaje.viewmodel.TravelDiaryViewModel
 
 class MainActivity : ComponentActivity() {
+
+    // El ViewModel sobreviu als canvis de configuració (rotació) i rep el repositori per constructor.
+    private val viewModel: TravelDiaryViewModel by viewModels {
+        TravelDiaryViewModel.factory(StorageRepository(applicationContext))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             RutasDeViajeTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+                TravelDiaryApp(viewModel)
             }
         }
-    }
-}
-
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    RutasDeViajeTheme {
-        Greeting("Android")
     }
 }
