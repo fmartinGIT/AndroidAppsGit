@@ -11,18 +11,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,32 +53,62 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-// Modelo de datos para cada carta
+// ==========================================
+// 1. MODELOS DE DATOS Y ESTADO DEL JUEGO
+// ==========================================
+
+/**
+ * Representa los 3 estados posibles en los que puede estar una carta:
+ * - FACE_DOWN: Tapada (reverso visible)
+ * - FACE_UP: Destapada temporalmente durante un turno
+ * - MATCHED: Emparejada permanentemente
+ */
+enum class CardState {
+    FACE_DOWN,
+    FACE_UP,
+    MATCHED
+}
+
+/**
+ * Modelo de datos inmutable para cada carta del juego.
+ * Contiene el ID, el recurso de imagen frontal y su estado actual.
+ */
 data class CardModel(
     val id: Int,
     val faceDrawableRes: Int,
-    val isFaceUp: Boolean = false,
-    val isMatched: Boolean = false
-)
+    val state: CardState = CardState.FACE_DOWN
+) {
+    // Propiedad de conveniencia para verificar si la carta muestra su cara frontal
+    val isVisible: Boolean get() = state != CardState.FACE_DOWN
+}
 
-// Estado general del juego
+/**
+ * Estado completo de la interfaz de usuario (UI State) expuesto mediante StateFlow.
+ */
 data class GameUiState(
     val cards: List<CardModel> = emptyList(),
     val backgroundRes: Int = R.drawable.fondo_azul,
-    val selectedIndices: List<Int> = emptyList(),
     val pairsFound: Int = 0,
     val isProcessing: Boolean = false,
     val isGameOver: Boolean = false
 )
 
-// ViewModel que gestiona la lógica del juego de las parejas
+// ==========================================
+// 2. VIEWMODEL Y LÓGICA DE NEGOCIO
+// ==========================================
+
+/**
+ * ViewModel principal del Juego de las Parejas.
+ * Se encarga de gestionar la partida, barajar las cartas y procesar los turnos.
+ */
 class GameViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(GameUiState())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
     private var processJob: Job? = null
+    private val selectedIndices = mutableListOf<Int>()
 
-    // Las 4 caras disponibles (4 parejas = 8 cartas)
+    // Colección de las 4 caras (4 parejas = 8 cartas en total)
     private val faces = listOf(
         R.drawable.chiquito,
         R.drawable.eugenio,
@@ -93,106 +120,93 @@ class GameViewModel : ViewModel() {
         resetGame()
     }
 
+    /**
+     * Reinicia la partida cancelando tareas pendientes, limpiando selecciones
+     * y generando un nuevo conjunto barajado de 8 cartas.
+     */
     fun resetGame() {
         processJob?.cancel()
         processJob = null
+        selectedIndices.clear()
 
-        // Crear las 8 cartas (2 de cada cara) y barajarlas
+        // Duplicar las 4 imágenes para crear las 4 parejas y barajarlas
         val cardList = (faces + faces).shuffled().mapIndexed { index, drawableRes ->
             CardModel(id = index, faceDrawableRes = drawableRes)
         }
 
-        _uiState.value = GameUiState(
-            cards = cardList,
-            backgroundRes = R.drawable.fondo_azul,
-            selectedIndices = emptyList(),
-            pairsFound = 0,
-            isProcessing = false,
-            isGameOver = false
-        )
+        _uiState.value = GameUiState(cards = cardList)
     }
 
-    fun onCardClick(cardId: Int) {
+    /**
+     * Procesa la pulsación sobre una carta dada su posición (índice en la rejilla).
+     */
+    fun onCardClick(clickedIndex: Int) {
         val currentState = _uiState.value
-        if (currentState.isProcessing) return
 
-        val clickedIndex = currentState.cards.indexOfFirst { it.id == cardId }
-        if (clickedIndex == -1) return
+        // Ignorar clics si se está procesando un turno o el índice está fuera de rango
+        if (currentState.isProcessing || clickedIndex !in currentState.cards.indices) return
 
         val clickedCard = currentState.cards[clickedIndex]
-        if (clickedCard.isFaceUp || clickedCard.isMatched) return
+        if (clickedCard.isVisible) return // Ignorar si la carta ya está visible
 
-        // Girar la carta seleccionada
+        // Revelar la carta seleccionada
         val updatedCards = currentState.cards.toMutableList()
-        updatedCards[clickedIndex] = clickedCard.copy(isFaceUp = true)
+        updatedCards[clickedIndex] = clickedCard.copy(state = CardState.FACE_UP)
+        selectedIndices.add(clickedIndex)
 
-        val newSelected = currentState.selectedIndices + clickedIndex
-
-        if (newSelected.size == 1) {
-            _uiState.value = currentState.copy(
-                cards = updatedCards,
-                selectedIndices = newSelected
-            )
-        } else if (newSelected.size == 2) {
-            val firstIndex = newSelected[0]
-            val secondIndex = newSelected[1]
-
-            _uiState.value = currentState.copy(
-                cards = updatedCards,
-                selectedIndices = newSelected,
-                isProcessing = true
-            )
+        if (selectedIndices.size == 1) {
+            // Primera carta seleccionada en el turno
+            _uiState.value = currentState.copy(cards = updatedCards)
+        } else if (selectedIndices.size == 2) {
+            // Segunda carta seleccionada: iniciar resolución del turno
+            val firstIndex = selectedIndices[0]
+            val secondIndex = selectedIndices[1]
 
             val firstCard = updatedCards[firstIndex]
             val secondCard = updatedCards[secondIndex]
+            val isMatch = firstCard.faceDrawableRes == secondCard.faceDrawableRes
 
+            // Bloquear clics y mostrar color de fondo según acierto (amarillo) o error (rojo)
+            val targetBg = if (isMatch) R.drawable.fondo_amarillo else R.drawable.fondo_rojo
+            _uiState.value = currentState.copy(
+                cards = updatedCards,
+                backgroundRes = targetBg,
+                isProcessing = true
+            )
+
+            // Pausa de 1 segundo para visualización antes de actualizar el estado final
             processJob = viewModelScope.launch {
-                if (firstCard.faceDrawableRes == secondCard.faceDrawableRes) {
-                    // ¡Acierto!
-                    val matchedCards = _uiState.value.cards.toMutableList()
-                    matchedCards[firstIndex] = firstCard.copy(isMatched = true)
-                    matchedCards[secondIndex] = secondCard.copy(isMatched = true)
+                delay(1000)
+                selectedIndices.clear()
 
-                    val newPairsFound = _uiState.value.pairsFound + 1
-                    val isVictory = newPairsFound == 4
+                if (isMatch) {
+                    // Acierto: marcar ambas cartas como emparejadas permanentemente
+                    val nextPairsFound = currentState.pairsFound + 1
+                    val isVictory = nextPairsFound == 4
 
-                    if (isVictory) {
-                        _uiState.value = _uiState.value.copy(
-                            cards = matchedCards,
-                            backgroundRes = R.drawable.fondo_verde,
-                            selectedIndices = emptyList(),
-                            pairsFound = newPairsFound,
-                            isProcessing = false,
-                            isGameOver = true
-                        )
-                    } else {
-                        _uiState.value = _uiState.value.copy(
-                            cards = matchedCards,
-                            backgroundRes = R.drawable.fondo_amarillo,
-                            selectedIndices = emptyList(),
-                            pairsFound = newPairsFound
-                        )
-                        delay(1000)
-                        _uiState.value = _uiState.value.copy(
-                            backgroundRes = R.drawable.fondo_azul,
-                            isProcessing = false
-                        )
+                    val nextCards = updatedCards.mapIndexed { idx, card ->
+                        if (idx == firstIndex || idx == secondIndex) card.copy(state = CardState.MATCHED) else card
                     }
-                } else {
-                    // ¡Fallo!
-                    _uiState.value = _uiState.value.copy(
-                        backgroundRes = R.drawable.fondo_rojo
-                    )
-                    delay(1000)
-                    val resetCards = _uiState.value.cards.toMutableList()
-                    resetCards[firstIndex] = resetCards[firstIndex].copy(isFaceUp = false)
-                    resetCards[secondIndex] = resetCards[secondIndex].copy(isFaceUp = false)
 
-                    _uiState.value = _uiState.value.copy(
-                        cards = resetCards,
+                    _uiState.value = GameUiState(
+                        cards = nextCards,
+                        backgroundRes = if (isVictory) R.drawable.fondo_verde else R.drawable.fondo_azul,
+                        pairsFound = nextPairsFound,
+                        isProcessing = false,
+                        isGameOver = isVictory
+                    )
+                } else {
+                    // Fallo: volver a tapar ambas cartas
+                    val nextCards = updatedCards.mapIndexed { idx, card ->
+                        if (idx == firstIndex || idx == secondIndex) card.copy(state = CardState.FACE_DOWN) else card
+                    }
+
+                    _uiState.value = GameUiState(
+                        cards = nextCards,
                         backgroundRes = R.drawable.fondo_azul,
-                        selectedIndices = emptyList(),
-                        isProcessing = false
+                        pairsFound = currentState.pairsFound,
+                        isProcessing = false,
+                        isGameOver = false
                     )
                 }
             }
@@ -200,10 +214,14 @@ class GameViewModel : ViewModel() {
     }
 }
 
+// ==========================================
+// 3. ACTIVIDAD PRINCIPAL (ENTRY POINT)
+// ==========================================
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge() // Habilitar diseño de pantalla completa detrás de barras del sistema
         setContent {
             ParellesAppTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -214,6 +232,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// ==========================================
+// 4. INTERFAZ DE USUARIO COMPOSE (GAME SCREEN)
+// ==========================================
+
+/**
+ * Pantalla principal del juego. Organiza la imagen de fondo, el marcador superior,
+ * la rejilla adaptable de cartas y el diálogo de victoria.
+ */
 @Composable
 fun GameScreen(
     modifier: Modifier = Modifier,
@@ -221,8 +247,8 @@ fun GameScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Imagen de fondo dinámica
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 4.1 Imagen de fondo dinámica (cubre toda la pantalla Edge-to-Edge)
         Image(
             painter = painterResource(id = uiState.backgroundRes),
             contentDescription = "Fondo de pantalla",
@@ -231,18 +257,18 @@ fun GameScreen(
         )
 
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Cabecera superior con título, marcador y botón de reinicio
+            // 4.2 Cabecera con título, contador de parejas y botón de reinicio
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(16.dp)
+                    .padding(12.dp)
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -250,7 +276,7 @@ fun GameScreen(
                 ) {
                     Text(
                         text = "Juego de las Parejas",
-                        fontSize = 24.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
@@ -262,7 +288,7 @@ fun GameScreen(
                     ) {
                         Text(
                             text = "Parejas: ${uiState.pairsFound} / 4",
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White
                         )
@@ -280,27 +306,50 @@ fun GameScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Rejilla de cartas (2 columnas x 4 filas = 8 cartas)
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f)
+            // 4.3 Rejilla 2x4 Adaptable con Cartas 100% Cuadradas
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
             ) {
-                items(uiState.cards, key = { it.id }) { card ->
-                    CardItem(
-                        card = card,
-                        isProcessing = uiState.isProcessing,
-                        onCardClick = { viewModel.onCardClick(card.id) }
-                    )
+                val spacing = 8.dp
+                val maxCardWidth = (maxWidth - spacing) / 2
+                val maxCardHeight = (maxHeight - spacing * 3) / 4
+
+                // El tamaño del cuadrado se determina por la dimensión más restringida
+                val squareSize = if (maxCardWidth < maxCardHeight) maxCardWidth else maxCardHeight
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(spacing),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    for (rowIndex in 0 until 4) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(spacing),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (colIndex in 0 until 2) {
+                                val cardIndex = rowIndex * 2 + colIndex
+                                if (cardIndex < uiState.cards.size) {
+                                    val card = uiState.cards[cardIndex]
+                                    CardItem(
+                                        card = card,
+                                        isProcessing = uiState.isProcessing,
+                                        onCardClick = { viewModel.onCardClick(cardIndex) },
+                                        modifier = Modifier.size(squareSize)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Diálogo de victoria al encontrar las 4 parejas
+        // 4.4 Diálogo emergente de victoria
         if (uiState.isGameOver) {
             AlertDialog(
                 onDismissRequest = { },
@@ -320,33 +369,38 @@ fun GameScreen(
     }
 }
 
-// Componente para representar cada carta con animación de giro
+// ==========================================
+// 5. COMPONENTE DE CARTA INDIVIDUAL CON ANIMACIÓN 3D
+// ==========================================
+
+/**
+ * Componente que dibuja una carta individual con animación de volteo 3D en el eje Y.
+ */
 @Composable
 fun CardItem(
     card: CardModel,
     isProcessing: Boolean,
-    onCardClick: () -> Unit
+    onCardClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val isFaceUpOrMatched = card.isFaceUp || card.isMatched
+    val isVisible = card.isVisible
 
-    // Animación de rotación 3D en el eje Y
+    // Animación de rotación 3D (0° = Reverso tapado, 180° = Cara visible)
     val rotationY by animateFloatAsState(
-        targetValue = if (isFaceUpOrMatched) 180f else 0f,
+        targetValue = if (isVisible) 180f else 0f,
         animationSpec = tween(durationMillis = 400),
         label = "cardFlipAnimation"
     )
 
     Card(
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(0.85f)
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
             .graphicsLayer {
                 this.rotationY = rotationY
                 cameraDistance = 12f * density
             }
-            .clickable(enabled = !isFaceUpOrMatched && !isProcessing) {
+            .clickable(enabled = !isVisible && !isProcessing) {
                 onCardClick()
             }
     ) {
@@ -357,7 +411,7 @@ fun CardItem(
             contentAlignment = Alignment.Center
         ) {
             if (rotationY <= 90f) {
-                // Reverso de la carta
+                // Dibujar Reverso de la carta
                 Image(
                     painter = painterResource(id = R.drawable.back),
                     contentDescription = "Reverso de la carta",
@@ -365,7 +419,7 @@ fun CardItem(
                     contentScale = ContentScale.Crop
                 )
             } else {
-                // Cara de la carta (se gira 180° para evitar efecto espejo)
+                // Dibujar Cara de la carta (se aplica rotación inversa 180° para evitar efecto espejo)
                 Image(
                     painter = painterResource(id = card.faceDrawableRes),
                     contentDescription = "Cara de la carta",
