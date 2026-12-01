@@ -101,6 +101,8 @@ fun FormScreen(
                 text = "Nivell de dificultat",
                 style = MaterialTheme.typography.labelLarge
             )
+            // FilterChip: selector d'opció única de Material 3; el seleccionat es marca
+            // amb `selected` i tots comparteixen el mateix valor del camp `difficulty`.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Difficulty.entries.forEach { difficulty ->
                     FilterChip(

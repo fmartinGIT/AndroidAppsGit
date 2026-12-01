@@ -146,5 +146,3 @@ i executa `git` des de l'arrel del monorepo.
 Historial local preparat amb commits descriptius per dependències, models, persistència, ViewModel,
 interfície, proves i documentació. No s'ha fet push; la publicació queda pendent d'executar
 `git push origin main` des de l'arrel del monorepo quan es vulgui lliurar.
-filePath">
-C:\Users\fmdev\Desktop\GSDAM\GSDAM II\Programació multimèdia Apps Mòbils\AndroidAppsGit\RutasDeViaje\README.md
