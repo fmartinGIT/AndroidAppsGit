@@ -24,7 +24,7 @@ fitxer de l'emmagatzematge extern mitjançant el **Storage Access Framework (SAF
 - Navigation Compose
 - AndroidX Lifecycle ViewModel
 - kotlinx.serialization
-- AGP 9.5.1, Gradle 9.6.0
+- AGP 9.5.3, Gradle 9.6.0
 - `minSdk = 24`, `targetSdk = 37`, compatibilitat Java 11
 
 ## Arquitectura MVVM
@@ -143,6 +143,5 @@ de la codificació de l'argfile dels workers de Gradle.
 Aquest projecte és una app del monorepo `AndroidAppsGit`. Obre **aquesta carpeta** a Android Studio
 i executa `git` des de l'arrel del monorepo.
 
-Historial local preparat amb commits descriptius per dependències, models, persistència, ViewModel,
-interfície, proves i documentació. No s'ha fet push; la publicació queda pendent d'executar
-`git push origin main` des de l'arrel del monorepo quan es vulgui lliurar.
+Historial de commits descriptius per dependències, models, persistència, ViewModel, interfície,
+proves i documentació, publicat a GitHub.
