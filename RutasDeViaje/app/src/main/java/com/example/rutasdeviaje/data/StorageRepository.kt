@@ -6,7 +6,7 @@ import com.example.rutasdeviaje.model.RouteEntry
 import java.io.File
 
 /**
- * Contrate d'emmagatzemetge que consumeix el ViewModel.
+ * Contracte d'emmagatzematge que consumeix el ViewModel.
  *
  * Es defineix com a interfície per poder injectar un doble de prova als tests unitaris sense
  * dependre d'Android.
